@@ -1,0 +1,368 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Dino Run</title>
+<script src="https://cdn.jsdelivr.net/npm/phaser@3.60.0/dist/phaser.min.js"></script>
+<style>
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  body {
+    background: #1a1a2e;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    min-height: 100vh;
+    font-family: 'Courier New', monospace;
+  }
+  #game-container {
+    border: 3px solid #e2e8f0;
+    border-radius: 8px;
+    overflow: hidden;
+    box-shadow: 0 0 40px rgba(100,200,255,0.15);
+  }
+  #info {
+    color: #94a3b8;
+    font-size: 13px;
+    margin-top: 12px;
+    letter-spacing: 1px;
+  }
+  #info span { color: #e2e8f0; }
+</style>
+</head>
+<body>
+<div id="game-container"></div>
+<div id="info">SPACE / ↑ to jump &nbsp;|&nbsp; <span>Double jump</span> supported &nbsp;|&nbsp; Score +1 per cactus cleared</div>
+
+<script>
+const W = 800, H = 300;
+// Ground sits right at the bottom of the canvas
+const GROUND_Y = H - 8;   // top surface of the ground strip
+const GRAVITY = 1800;
+const JUMP_VEL = -700;
+const INITIAL_SPEED = 350;
+const MAX_SPEED = 900;
+
+const C = {
+  bg:     0x0f172a,
+  ground: 0x334155,
+  dino:   0x38bdf8,
+  cactus: 0x4ade80,
+  cloud:  0x1e293b,
+  star:   0x475569,
+};
+
+class GameScene extends Phaser.Scene {
+  constructor() { super('Game'); }
+
+  preload() { this.makeTextures(); }
+
+  makeTextures() {
+    const g = this.make.graphics({ x: 0, y: 0, add: false });
+
+    // Dino run frames
+    for (let f = 0; f < 2; f++) {
+      g.clear();
+      g.fillStyle(C.dino);
+      g.fillRect(8, 4, 22, 20);   // body
+      g.fillRect(22, 0, 14, 14);  // head
+      g.fillRect(0, 14, 10, 6); g.fillRect(2, 10, 6, 6); // tail
+      g.fillStyle(0x0f172a);
+      g.fillRect(30, 3, 3, 3);    // eye
+      g.fillRect(33, 9, 4, 2);    // mouth
+      g.fillRect(22, 12, 6, 4);   // neck dip
+      g.fillStyle(C.dino);
+      if (f === 0) {
+        g.fillRect(12, 24, 6, 12); g.fillRect(24, 24, 6, 8);
+      } else {
+        g.fillRect(12, 24, 6, 8);  g.fillRect(24, 24, 6, 12);
+      }
+      g.generateTexture('dino_run' + f, 40, 36);
+    }
+
+    // Dino duck frames
+    for (let f = 0; f < 2; f++) {
+      g.clear();
+      g.fillStyle(C.dino);
+      g.fillRect(4, 10, 30, 14);
+      g.fillRect(26, 2, 14, 12);
+      g.fillRect(0, 14, 8, 6);
+      g.fillStyle(0x0f172a); g.fillRect(34, 4, 3, 3);
+      g.fillStyle(C.dino);
+      if (f === 0) {
+        g.fillRect(10, 24, 6, 8); g.fillRect(22, 24, 6, 4);
+      } else {
+        g.fillRect(10, 24, 6, 4); g.fillRect(22, 24, 6, 8);
+      }
+      g.generateTexture('dino_duck' + f, 44, 32);
+    }
+
+    // Dino dead
+    g.clear();
+    g.fillStyle(0xe74c3c);
+    g.fillRect(8, 4, 22, 20); g.fillRect(22, 0, 14, 14);
+    g.fillRect(0, 14, 10, 6); g.fillRect(2, 10, 6, 6);
+    g.fillRect(12, 24, 6, 12); g.fillRect(24, 24, 6, 12);
+    g.fillStyle(0x0f172a); g.fillRect(30, 3, 3, 3);
+    g.generateTexture('dino_dead', 40, 36);
+
+    // Small cactus (40px tall)
+    g.clear();
+    g.fillStyle(C.cactus);
+    g.fillRect(10, 0, 10, 40);
+    g.fillRect(0, 10, 10, 8); g.fillRect(0, 6, 12, 6);
+    g.fillRect(20, 14, 10, 8); g.fillRect(18, 10, 12, 6);
+    g.generateTexture('cactus_sm', 30, 40);
+
+    // Tall cactus (56px tall)
+    g.clear();
+    g.fillStyle(C.cactus);
+    g.fillRect(14, 0, 12, 56);
+    g.fillRect(0, 12, 14, 10); g.fillRect(0, 6, 16, 8);
+    g.fillRect(26, 18, 14, 10); g.fillRect(24, 12, 16, 8);
+    g.generateTexture('cactus_tall', 40, 56);
+
+    // Double cactus (36px tall)
+    g.clear();
+    g.fillStyle(C.cactus);
+    g.fillRect(6, 0, 8, 36); g.fillRect(0, 10, 6, 6); g.fillRect(14, 14, 6, 6);
+    g.fillRect(26, 0, 8, 36); g.fillRect(20, 10, 6, 6); g.fillRect(34, 14, 6, 6);
+    g.generateTexture('cactus_dbl', 40, 36);
+
+    // Cloud
+    g.clear();
+    g.fillStyle(C.cloud);
+    g.fillRect(12, 12, 60, 16); g.fillRect(20, 4, 24, 12);
+    g.fillRect(8, 8, 20, 10);   g.fillRect(48, 8, 16, 10);
+    g.generateTexture('cloud', 84, 32);
+
+    g.destroy();
+  }
+
+  create() {
+    this.anims.create({ key: 'run',       frames: [{ key: 'dino_run0' }, { key: 'dino_run1' }],   frameRate: 8, repeat: -1 });
+    this.anims.create({ key: 'duck_anim', frames: [{ key: 'dino_duck0' }, { key: 'dino_duck1' }], frameRate: 8, repeat: -1 });
+
+    // Background
+    this.add.rectangle(W / 2, H / 2, W, H, C.bg);
+
+    // Stars
+    this.stars = [];
+    for (let i = 0; i < 40; i++) {
+      const s = this.add.rectangle(
+        Phaser.Math.Between(0, W),
+        Phaser.Math.Between(10, GROUND_Y - 80),
+        Phaser.Math.Between(1, 3), Phaser.Math.Between(1, 3), C.star
+      );
+      s.alpha = Phaser.Math.FloatBetween(0.2, 0.7);
+      this.stars.push(s);
+    }
+
+    // Ground — flush to bottom of canvas
+    this.add.rectangle(W / 2, H - 4, W, 8, C.ground);
+
+    // Clouds
+    this.clouds = this.add.group();
+    for (let i = 0; i < 4; i++) this.spawnCloud(Phaser.Math.Between(0, W));
+
+    // Dino — placed so feet sit exactly on GROUND_Y
+    this.dino = this.physics.add.sprite(80, 0, 'dino_run0');
+    this.dino.setGravityY(GRAVITY);
+    this.dino.setCollideWorldBounds(true);
+    this.dino.play('run');
+    // dinoGroundY = position where dino's centre sits when feet are on the ground
+    this.dinoGroundY = GROUND_Y - this.dino.height / 2;
+    this.dino.y = this.dinoGroundY;
+
+    this.obstacles = this.physics.add.group();
+
+    // State
+    this.speed         = INITIAL_SPEED;
+    this.score         = 0;
+    this.hiScore       = 0;
+    this.alive         = false;
+    this.started       = false;
+    this.jumpCount     = 0;
+    this.isDucking     = false;
+    this.distance      = 0;
+    this.scored        = new Set(); // track which cactus ids have been scored
+    this.obstacleTimer = null;
+    this.cloudTimer    = null;
+
+    // Score text
+    this.scoreTxt = this.add.text(W - 20, 20, 'HI 00000  00000', {
+      fontSize: '18px', fontFamily: 'Courier New', fill: '#94a3b8', align: 'right'
+    }).setOrigin(1, 0);
+
+    // Start screen
+    this.startGroup = this.add.group();
+    const titleBg  = this.add.rectangle(W / 2, H / 2 - 10, 340, 100, 0x1e293b, 0.95);
+    titleBg.setStrokeStyle(2, C.dino);
+    const titleTxt = this.add.text(W / 2, H / 2 - 30, 'DINO RUN', {
+      fontSize: '36px', fontFamily: 'Courier New', fill: '#38bdf8', fontStyle: 'bold',
+    }).setOrigin(0.5);
+    const subTxt   = this.add.text(W / 2, H / 2 + 10, 'PRESS SPACE or ↑ TO START', {
+      fontSize: '14px', fontFamily: 'Courier New', fill: '#94a3b8',
+    }).setOrigin(0.5);
+    this.startGroup.addMultiple([titleBg, titleTxt, subTxt]);
+
+    this.gameOverGroup = this.add.group();
+
+    // Input
+    this.cursors  = this.input.keyboard.createCursorKeys();
+    this.spaceKey = this.input.keyboard.addKey(Phaser.Input.Keyboard.KeyCodes.SPACE);
+    this.input.on('pointerdown', () => this.handleJump());
+
+    // Collisions
+    this.physics.add.overlap(this.dino, this.obstacles, () => this.die());
+  }
+
+  spawnCloud(x) {
+    const c = this.add.image(x || W + 50, Phaser.Math.Between(30, 100), 'cloud');
+    c.alpha   = 0.6;
+    c.scrollX = Phaser.Math.FloatBetween(0.3, 0.6);
+    this.clouds.add(c);
+  }
+
+  spawnObstacle() {
+    if (!this.alive) return;
+    const roll = Math.random();
+    const key  = roll < 0.45 ? 'cactus_sm' : roll < 0.75 ? 'cactus_tall' : 'cactus_dbl';
+    const ob   = this.obstacles.create(W + 30, GROUND_Y, key);
+    ob.setOrigin(0.5, 1);           // origin at bottom-centre → feet on GROUND_Y
+    ob.body.setVelocityX(-this.speed);
+    ob.body.setAllowGravity(false);
+
+    const delay = Phaser.Math.Between(900, 2200) * (INITIAL_SPEED / this.speed);
+    this.obstacleTimer = this.time.delayedCall(delay, () => this.spawnObstacle());
+  }
+
+  startGame() {
+    if (this.started && this.alive)  return;
+    if (this.started && !this.alive) { this.scene.restart(); return; }
+    this.started = true;
+    this.alive   = true;
+    this.startGroup.setVisible(false);
+    this.spawnObstacle();
+    this.cloudTimer = this.time.addEvent({ delay: 3500, callback: () => this.spawnCloud(), loop: true });
+  }
+
+  handleJump() {
+    if (!this.started || !this.alive) { this.startGame(); return; }
+    if (this.isDucking) { this.isDucking = false; return; }
+
+    const onGround = this.dino.body.blocked.down || Math.abs(this.dino.y - this.dinoGroundY) < 4;
+    if (onGround) {
+      this.jumpCount = 1;
+      this.dino.setVelocityY(JUMP_VEL);
+      this.dino.play('run');
+    } else if (this.jumpCount === 1) {
+      this.jumpCount = 2;
+      this.dino.setVelocityY(JUMP_VEL * 0.85);
+    }
+  }
+
+  die() {
+    if (!this.alive) return;
+    this.alive = false;
+    this.dino.setTexture('dino_dead');
+    this.dino.stop();
+
+    this.obstacles.getChildren().forEach(o => o.body.setVelocityX(0));
+    if (this.obstacleTimer) this.obstacleTimer.remove();
+    if (this.cloudTimer)    this.cloudTimer.remove();
+
+    if (this.score > this.hiScore) this.hiScore = this.score;
+
+    this.gameOverGroup.clear(true, true);
+    const box      = this.add.rectangle(W / 2, H / 2 - 10, 320, 100, 0x1e293b, 0.97);
+    box.setStrokeStyle(2, 0xe74c3c);
+    const goTxt    = this.add.text(W / 2, H / 2 - 28, 'GAME OVER', {
+      fontSize: '30px', fontFamily: 'Courier New', fill: '#e74c3c', fontStyle: 'bold',
+    }).setOrigin(0.5);
+    const retryTxt = this.add.text(W / 2, H / 2 + 8, 'PRESS SPACE or ↑ TO RETRY', {
+      fontSize: '13px', fontFamily: 'Courier New', fill: '#94a3b8',
+    }).setOrigin(0.5);
+    this.gameOverGroup.addMultiple([box, goTxt, retryTxt]);
+
+    this.cameras.main.shake(200, 0.008);
+  }
+
+  update(time, delta) {
+    const dt = delta / 1000;
+
+    const justJump = Phaser.Input.Keyboard.JustDown(this.cursors.up) ||
+                     Phaser.Input.Keyboard.JustDown(this.spaceKey);
+    const holdDown = this.cursors.down.isDown;
+
+    if (justJump) this.handleJump();
+    if (!this.alive || !this.started) return;
+
+    const onGround = this.dino.body.blocked.down || Math.abs(this.dino.y - this.dinoGroundY) < 4;
+
+    // Duck
+    if (holdDown && onGround) {
+      if (!this.isDucking) {
+        this.isDucking = true;
+        this.dino.play('duck_anim');
+        this.dino.y = GROUND_Y - this.dino.height / 2 + 2;
+      }
+    } else if (this.isDucking && !holdDown) {
+      this.isDucking = false;
+      this.dino.play('run');
+    }
+
+    if (onGround) this.jumpCount = 0;
+
+    // Speed ramp
+    this.speed = Math.min(INITIAL_SPEED + this.distance * 0.04, MAX_SPEED);
+
+    this.obstacles.getChildren().forEach(o => o.body.setVelocityX(-this.speed));
+
+    // Clouds
+    this.clouds.getChildren().forEach(c => {
+      c.x -= this.speed * c.scrollX * dt;
+      if (c.x < -60) { c.x = W + 60; c.y = Phaser.Math.Between(30, 100); }
+    });
+
+    // Stars drift
+    this.stars.forEach(s => {
+      s.x -= 30 * dt;
+      if (s.x < 0) { s.x = W; s.y = Phaser.Math.Between(10, GROUND_Y - 80); }
+    });
+
+    // Score: +1 each time dino clears (passes) a cactus
+    this.obstacles.getChildren().forEach(o => {
+      const id = o._id || (o._id = Math.random());
+      if (!this.scored.has(id) && o.x + o.width / 2 < this.dino.x - this.dino.width / 2) {
+        this.scored.add(id);
+        this.score += 1;
+      }
+    });
+
+    // Cleanup off-screen
+    this.obstacles.getChildren().filter(o => o.x < -60).forEach(o => o.destroy());
+
+    const hi = String(this.hiScore).padStart(5, '0');
+    const sc = String(this.score).padStart(5, '0');
+    this.scoreTxt.setText(`HI ${hi}  ${sc}`);
+  }
+}
+
+class BootScene extends Phaser.Scene {
+  constructor() { super('Boot'); }
+  create() { this.scene.start('Game'); }
+}
+
+new Phaser.Game({
+  type: Phaser.AUTO,
+  width: W, height: H,
+  parent: 'game-container',
+  backgroundColor: '#0f172a',
+  physics: { default: 'arcade', arcade: { gravity: { y: 0 }, debug: false } },
+  scene: [BootScene, GameScene],
+});
+</script>
+</body>
+</html>
