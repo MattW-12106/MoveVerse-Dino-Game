@@ -14,7 +14,7 @@
     align-items: center;
     justify-content: center;
     min-height: 100vh;
-    font-family: 'Courier New', monospace;
+    font-family: "Press Start 2P", monospace;
   }
   #game-container {
     border: 3px solid #e2e8f0;
@@ -33,13 +33,9 @@
 </head>
 <body>
 <div id="game-container"></div>
-<div id="info">SPACE / ↑ to jump &nbsp;|&nbsp; <span>Double jump</span> supported &nbsp;|&nbsp; Score +1 per cactus cleared</div>
+<div id="info">SPACE (placeholder)&nbsp;|&nbsp; Score +1 per cactus cleared</div>
 
 
-// Above is the start screen - will change this to reflect our product better later
-
-
-// Main Game Code
 
 <script>
 const W = 800, H = 300;
@@ -51,7 +47,7 @@ const INITIAL_SPEED = 350;
 const MAX_SPEED = 900;
 
 
-// Color palette of ingame assets
+// Color palette of ingame assets -----------------------------------------------------------------------------------
 const C = {
   bg:     0x0f172a,
   ground: 0x334155,
@@ -62,7 +58,7 @@ const C = {
 };
 
 
-// Class for State Machine
+// Class for State Machine -----------------------------------------------------------------------------------------
 class StateMachine {
   static STATES = {
     IDLE:        'IDLE',
@@ -116,7 +112,8 @@ class StateMachine {
   }
 }
 
-// Main game scene
+// Main game scene -----------------------------------------------------------------------------------------------
+
 class GameScene extends Phaser.Scene {
   constructor() { super('Game'); }
 
@@ -156,7 +153,7 @@ class GameScene extends Phaser.Scene {
     g.generateTexture('dino_dead', 40, 36);
 
 
-    // All Cactus Variants
+    // All Cactus Variants --------------------------------------------------------------------------------------
 
     // Small cactus (40px tall)
     g.clear();
@@ -184,7 +181,6 @@ class GameScene extends Phaser.Scene {
     g.generateTexture('cactus_dbl', 40, 36);
 
 
-    // Clouds Frames which render on the background
     // Cloud
     g.clear();
     g.fillStyle(C.cloud);
@@ -256,8 +252,12 @@ class GameScene extends Phaser.Scene {
 
     // Rep Counter text
     this.scoreTxt = this.add.text(W / 2, 20, 'REPS: 0', {
-    fontSize: '36px', fontFamily: 'Courier New', fill: '#94a3b8', align: 'center'
+    fontSize: '36px', fontFamily: "Press Start 2P", fill: '#94a3b8', align: 'center'
     }).setOrigin(0.5, 0);
+
+    this.pointsTxt = this.add.text(W - 20, 20, 'SCORE: 0', {
+    fontSize: '18px', fontFamily: "Press Start 2P", fill: '#94a3b8', align: 'right'
+    }).setOrigin(1, 0);
 
 
     // Start screen
@@ -265,10 +265,10 @@ class GameScene extends Phaser.Scene {
     const titleBg  = this.add.rectangle(W / 2, H / 2 - 10, 340, 100, 0x1e293b, 0.95);
     titleBg.setStrokeStyle(2, C.dino);
     const titleTxt = this.add.text(W / 2, H / 2 - 30, 'DINO RUN', {
-      fontSize: '36px', fontFamily: 'Courier New', fill: '#38bdf8', fontStyle: 'bold',
+      fontSize: '36px', fontFamily: "Press Start 2P", fill: '#38bdf8', fontStyle: 'bold',
     }).setOrigin(0.5);
     const subTxt   = this.add.text(W / 2, H / 2 + 10, 'PRESS SPACE or ↑ TO START', {
-      fontSize: '14px', fontFamily: 'Courier New', fill: '#94a3b8',
+      fontSize: '14px', fontFamily: "Press Start 2P", fill: '#94a3b8',
     }).setOrigin(0.5);
     this.startGroup.addMultiple([titleBg, titleTxt, subTxt]);
 
@@ -284,6 +284,9 @@ class GameScene extends Phaser.Scene {
 
     // Collisions
     this.physics.add.overlap(this.dino, this.obstacles, () => this.die());
+
+    // Session Time
+    this.sessionTime = 0;
   }
 
 
@@ -298,7 +301,7 @@ class GameScene extends Phaser.Scene {
 
   // Spawns a random cactus obstacle at the right edge, with velocity based on current game speed -- May need to change game speed at some stage if its too fast
   spawnObstacle() {
-    if (!this.alive) return;
+    if (!this.sm.is('ACTIVE')) return;
     const roll = Math.random();
     const key  = roll < 0.45 ? 'cactus_sm' : roll < 0.75 ? 'cactus_tall' : 'cactus_dbl';
     const ob   = this.obstacles.create(W + 30, GROUND_Y, key);
@@ -353,18 +356,6 @@ class GameScene extends Phaser.Scene {
 
     if (this.score > this.hiScore) this.hiScore = this.score;
 
-    this.gameOverGroup.clear(true, true);
-    const box      = this.add.rectangle(W / 2, H / 2 - 10, 320, 100, 0x1e293b, 0.97);
-    box.setStrokeStyle(2, 0xe74c3c);
-    const goTxt    = this.add.text(W / 2, H / 2 - 28, 'GAME OVER', {
-      fontSize: '30px', fontFamily: 'Courier New', fill: '#e74c3c', fontStyle: 'bold',
-    }).setOrigin(0.5);
-    const retryTxt = this.add.text(W / 2, H / 2 + 8, 'PRESS SPACE or ↑ TO RETRY', {
-      fontSize: '13px', fontFamily: 'Courier New', fill: '#94a3b8',
-    }).setOrigin(0.5);
-    this.gameOverGroup.addMultiple([box, goTxt, retryTxt]);
-
-    this.cameras.main.shake(200, 0.008);
   }
 
 
@@ -426,6 +417,12 @@ if (!this.sm.is('ACTIVE')) return;
 
     // Reps counter update
     this.scoreTxt.setText(`REPS: ${this.score}`);
+
+    // Score update
+    this.pointsTxt.setText(`SCORE: ${this.score * 100}`);
+
+    // Session time update
+    if (this.sm.is('ACTIVE')) this.sessionTime += dt;
   }
 
   onIdle() {
@@ -458,36 +455,78 @@ if (!this.sm.is('ACTIVE')) return;
       const box = this.add.rectangle(W / 2, H / 2, 220, 80, 0x1e293b, 0.97);
       box.setStrokeStyle(2, 0xfbbf24);
       const txt = this.add.text(W / 2, H / 2 - 10, 'PAUSED', {
-        fontSize: '28px', fontFamily: 'Courier New', fill: '#fbbf24', fontStyle: 'bold',
+        fontSize: '28px', fontFamily: "Press Start 2P", fill: '#fbbf24', fontStyle: 'bold',
       }).setOrigin(0.5);
       const sub = this.add.text(W / 2, H / 2 + 16, 'PRESS P TO RESUME', {
-        fontSize: '12px', fontFamily: 'Courier New', fill: '#94a3b8',
+        fontSize: '12px', fontFamily: "Press Start 2P", fill: '#94a3b8',
       }).setOrigin(0.5);
       this.pauseGroup.addMultiple([box, txt, sub]);
     }
 
     onGameOver() {
-      this.dino.setTexture('dino_dead');
-      this.dino.stop();
-      this.obstacles.getChildren().forEach(o => o.body.setVelocityX(0));
-      if (this.obstacleTimer) { this.obstacleTimer.remove(); this.obstacleTimer = null; }
-      if (this.cloudTimer)    { this.cloudTimer.remove();   this.cloudTimer = null; }
-      if (this.score > this.hiScore) this.hiScore = this.score;
+    if (this.score > this.hiScore) this.hiScore = this.score;
+    this.dino.setTexture('dino_dead');
+    this.dino.stop();
+    this.obstacles.getChildren().forEach(o => o.body.setVelocityX(0));
+    if (this.obstacleTimer) { this.obstacleTimer.remove(); this.obstacleTimer = null; }
+    if (this.cloudTimer)    { this.cloudTimer.remove();   this.cloudTimer = null; }
 
-      this.gameOverGroup.clear(true, true);
-      const box = this.add.rectangle(W / 2, H / 2 - 10, 320, 100, 0x1e293b, 0.97);
-      box.setStrokeStyle(2, 0xe74c3c);
-      const goTxt = this.add.text(W / 2, H / 2 - 28, 'GAME OVER', {
-        fontSize: '30px', fontFamily: 'Courier New', fill: '#e74c3c', fontStyle: 'bold',
-      }).setOrigin(0.5);
-      const retryTxt = this.add.text(W / 2, H / 2 + 8, 'PRESS SPACE OR ↑ TO RETRY', {
-        fontSize: '13px', fontFamily: 'Courier New', fill: '#94a3b8',
-      }).setOrigin(0.5);
-      this.gameOverGroup.addMultiple([box, goTxt, retryTxt]);
-      this.cameras.main.shake(200, 0.008);
-    }
+    // Calculate multipliers ---- May add more later
+    const repStreak      = Math.max(1, this.score * 0.1); // 10% score bonus per rep, so 10 reps = 2x multiplier
+    const timeMult       = Math.pow(1.1, Math.floor(this.sessionTime) * 0.1); // 10% bonus every 10 seconds survived
+    const finalScore     = Math.round(this.score * 100 * repStreak * timeMult);
+    const timeMultDisplay = timeMult.toFixed(2);
+    const secs           = Math.floor(this.sessionTime);
+
+    this.gameOverGroup.clear(true, true);
+
+    // Background panel
+    const panel = this.add.rectangle(W / 2, H / 2, 420, 220, 0x0f172a, 0.97);
+    panel.setStrokeStyle(2, 0xe74c3c);
+
+    // Title
+    const titleTxt = this.add.text(W / 2, H / 2 - 88, 'GAME OVER', {
+      fontSize: '28px', fontFamily: "Press Start 2P", fill: '#e74c3c', fontStyle: 'bold',
+    }).setOrigin(0.5);
+
+    // Breakdown rows
+    const rowStyle = { fontSize: '13px', fontFamily: "Press Start 2P", fill: '#94a3b8' };
+    const valStyle = { fontSize: '13px', fontFamily: "Press Start 2P", fill: '#e2e8f0' };
+
+    const row1L = this.add.text(W / 2 - 100, H / 2 - 52, 'Base Score',         rowStyle).setOrigin(0, 0.5);
+    const row1R = this.add.text(W / 2 + 100, H / 2 - 52, `${this.score * 100}`, valStyle).setOrigin(1, 0.5);
+
+    const row2L = this.add.text(W / 2 - 100, H / 2 - 24, `Rep Streak (${this.score} reps)`, rowStyle).setOrigin(0, 0.5);
+    const row2R = this.add.text(W / 2 + 100, H / 2 - 24, `×${repStreak}`,       valStyle).setOrigin(1, 0.5);
+
+    const row3L = this.add.text(W / 2 - 100, H / 2 + 4,  `Game Time (${secs}s)`,            rowStyle).setOrigin(0, 0.5);
+    const row3R = this.add.text(W / 2 + 100, H / 2 + 4,  `×${timeMultDisplay}`,  valStyle).setOrigin(1, 0.5);
+
+    // Divider
+    const divider = this.add.rectangle(W / 2, H / 2 + 26, 360, 1, 0x334155);
+
+    // Final score
+    const finalL = this.add.text(W / 2 - 100, H / 2 + 48, 'FINAL SCORE', {
+      fontSize: '15px', fontFamily: "Press Start 2P", fill: '#38bdf8', fontStyle: 'bold',
+    }).setOrigin(0, 0.5);
+    const finalR = this.add.text(W / 2 + 100, H / 2 + 48, `${finalScore}`, {
+      fontSize: '15px', fontFamily: "Press Start 2P", fill: '#38bdf8', fontStyle: 'bold',
+    }).setOrigin(1, 0.5);
+
+    // Retry prompt
+    const retryTxt = this.add.text(W / 2, H / 2 + 82, 'PRESS SPACE TO RETRY', {
+      fontSize: '12px', fontFamily: "Press Start 2P", fill: '#475569',
+    }).setOrigin(0.5);
+
+    this.gameOverGroup.addMultiple([
+      panel, titleTxt,
+      row1L, row1R, row2L, row2R, row3L, row3R,
+      divider, finalL, finalR, retryTxt
+    ].forEach(obj => obj.setDepth(10)));
+
+    this.cameras.main.shake(200, 0.008);
   }
-
+}
 
 class BootScene extends Phaser.Scene {
   constructor() { super('Boot'); }
