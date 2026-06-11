@@ -1,6 +1,7 @@
 <!DOCTYPE html>
 <html lang="en">
 <head>
+  <link href="https://fonts.googleapis.com/css2?family=Press+Start+2P&display=swap" rel="stylesheet">
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>Dino Run</title>
@@ -62,10 +63,12 @@ const C = {
 class StateMachine {
   static STATES = {
     IDLE:        'IDLE',
+    DIFFICULTY: 'DIFFICULTY',
     CALIBRATING: 'CALIBRATING',
     ACTIVE:      'ACTIVE',
     PAUSED:      'PAUSED',
     GAME_OVER:   'GAME_OVER',
+    WIN: 'WIN',
   };
 
 
@@ -73,11 +76,13 @@ class StateMachine {
   // For example you can't just go from GAME_OVER to ACTIVE without going through IDLE first
   // Can probably attach a diagram for any of you if you're wanting to see what it's doing visually :)
   static TRANSITIONS = {
-    IDLE:        ['CALIBRATING', 'ACTIVE'],
+    IDLE:        ['DIFFICULTY'],
+    DIFFICULTY:  ['CALIBRATING', 'ACTIVE', 'IDLE'],
     CALIBRATING: ['ACTIVE', 'IDLE'],
-    ACTIVE:      ['PAUSED', 'GAME_OVER'],
+    ACTIVE:      ['PAUSED', 'GAME_OVER', 'WIN'],
     PAUSED:      ['ACTIVE', 'GAME_OVER', 'IDLE'],
     GAME_OVER:   ['IDLE'],
+    WIN: ['IDLE'],
   };
 
   constructor(initial = 'IDLE') {
@@ -111,6 +116,13 @@ class StateMachine {
     (this._listeners[state] || []).forEach(cb => cb(from));
   }
 }
+
+const DIFFICULTIES = {
+  easy:         { label: 'Easy',         repGoal: 10,       color: '#4ade80' },
+  medium:       { label: 'Medium',       repGoal: 20,       color: '#38bdf8' },
+  hard:         { label: 'Hard',         repGoal: 40,       color: '#fbbf24' },
+  score_attack: { label: 'Score Attack', repGoal: Infinity, color: '#e74c3c' },
+};
 
 // Main game scene -----------------------------------------------------------------------------------------------
 
@@ -241,6 +253,7 @@ class GameScene extends Phaser.Scene {
     this.obstacleTimer = null;
     this.cloudTimer    = null;
     this.sm = new StateMachine('IDLE');
+    this.difficulty = null;
 
     // Reacting to state changes
     this.sm.on('CALIBRATING', () => this.onCalibrating());
@@ -248,6 +261,8 @@ class GameScene extends Phaser.Scene {
     this.sm.on('PAUSED',      () => this.onPaused());
     this.sm.on('GAME_OVER',   () => this.onGameOver());
     this.sm.on('IDLE',        () => this.onIdle());
+    this.sm.on('DIFFICULTY', () => this.onDifficulty());
+    this.sm.on('WIN', () => this.onWin());
 
 
     // Rep Counter text
@@ -329,7 +344,7 @@ class GameScene extends Phaser.Scene {
   handleJump() {
   const { IDLE, CALIBRATING, ACTIVE, GAME_OVER } = StateMachine.STATES;
 
-  if (this.sm.is(IDLE))      { this.sm.transition(CALIBRATING); return; }
+  if (this.sm.is(IDLE)) { this.sm.transition('DIFFICULTY'); return; }
   if (this.sm.is(GAME_OVER)) { this.scene.restart(); return; }
   if (!this.sm.is(ACTIVE))   return;
 
@@ -341,6 +356,8 @@ class GameScene extends Phaser.Scene {
     this.jumpCount = 2;
     this.dino.setVelocityY(JUMP_VEL * 0.85);
   }
+
+  if (this.sm.is('WIN')) { this.scene.restart(); return; }
 }
 
 
@@ -408,6 +425,9 @@ if (!this.sm.is('ACTIVE')) return;
         this.scored.add(id);
         this.score += 1;
       }
+      if (this.difficulty && this.score >= this.difficulty.repGoal && this.sm.is('ACTIVE')) {
+        this.sm.transition('WIN');
+    }
     });
 
 
@@ -425,10 +445,11 @@ if (!this.sm.is('ACTIVE')) return;
     if (this.sm.is('ACTIVE')) this.sessionTime += dt;
   }
 
-  onIdle() {
-      // Show start screen, reset everything
+    onIdle() {
+      this.difficulty = null;
       this.startGroup.setVisible(true);
       this.gameOverGroup.clear(true, true);
+      this.winGroup?.clear(true, true);
       this.pauseGroup?.clear(true, true);
     }
 
@@ -461,6 +482,131 @@ if (!this.sm.is('ACTIVE')) return;
         fontSize: '12px', fontFamily: "Press Start 2P", fill: '#94a3b8',
       }).setOrigin(0.5);
       this.pauseGroup.addMultiple([box, txt, sub]);
+    }
+
+    onDifficulty() {
+      this.startGroup.setVisible(false);
+      this.difficultyGroup = this.add.group();
+
+      const panel = this.add.rectangle(W / 2, H / 2, 480, 220, 0x0f172a, 0.97);
+      panel.setStrokeStyle(2, 0x38bdf8);
+      panel.setDepth(10);
+
+      const title = this.add.text(W / 2, H / 2 - 82, 'SELECT DIFFICULTY', {
+        fontSize: '22px', fontFamily: 'Courier New', fill: '#e2e8f0', fontStyle: 'bold',
+      }).setOrigin(0.5).setDepth(10);
+
+      const buttons = [];
+      const entries = Object.entries(DIFFICULTIES);
+      const btnW = 90, btnH = 44, gap = 14;
+      const totalW = entries.length * btnW + (entries.length - 1) * gap;
+      const startX = W / 2 - totalW / 2;
+
+      entries.forEach(([key, diff], i) => {
+        const bx = startX + i * (btnW + gap) + btnW / 2;
+        const by = H / 2 + 10;
+
+        const bg = this.add.rectangle(bx, by, btnW, btnH, 0x1e293b).setDepth(10);
+        bg.setStrokeStyle(2, parseInt(diff.color.replace('#', '0x')));
+        bg.setInteractive({ useHandCursor: true });
+
+        const label = this.add.text(bx, by - 6, diff.label, {
+          fontSize: '12px', fontFamily: 'Courier New', fill: diff.color, fontStyle: 'bold',
+        }).setOrigin(0.5).setDepth(10);
+
+        // Show speed hint below label
+        const hint = this.add.text(bx, by + 10, `${diff.speed}px/s`, {
+          fontSize: '10px', fontFamily: 'Courier New', fill: '#475569',
+        }).setOrigin(0.5).setDepth(10);
+
+        bg.on('pointerover',  () => bg.setFillStyle(0x334155));
+        bg.on('pointerout',   () => bg.setFillStyle(0x1e293b));
+        bg.on('pointerdown',  () => this.selectDifficulty(key));
+
+        buttons.push(bg, label, hint);
+      });
+
+      // Keyboard hint
+      const hint = this.add.text(W / 2, H / 2 + 72, 'OR PRESS  1  2  3  4', {
+        fontSize: '11px', fontFamily: 'Courier New', fill: '#475569',
+      }).setOrigin(0.5).setDepth(10);
+
+      this.difficultyGroup.addMultiple([panel, title, hint, ...buttons]);
+
+      // Keyboard shortcuts
+      this.input.keyboard.once('keydown-ONE',   () => this.selectDifficulty('easy'));
+      this.input.keyboard.once('keydown-TWO',   () => this.selectDifficulty('medium'));
+      this.input.keyboard.once('keydown-THREE', () => this.selectDifficulty('hard'));
+      this.input.keyboard.once('keydown-FOUR',  () => this.selectDifficulty('score_attack'));
+    }
+
+    selectDifficulty(key) {
+      this.difficulty = DIFFICULTIES[key];
+      this.speed = this.difficulty.speed;
+      this.difficultyGroup.clear(true, true);
+      this.sm.transition('CALIBRATING');
+    }
+
+    onWin() {
+      this.dino.stop();
+      this.dino.play('run'); // keep dino running, they won!
+      this.obstacles.getChildren().forEach(o => o.body.setVelocityX(0));
+      if (this.obstacleTimer) { this.obstacleTimer.remove(); this.obstacleTimer = null; }
+      if (this.cloudTimer)    { this.cloudTimer.remove();   this.cloudTimer = null; }
+
+      if (this.score > this.hiScore) this.hiScore = this.score;
+
+      // Calculate final score same as game over
+      const repStreak       = Math.max(1, this.score * 0.1);
+      const timeMult        = Math.pow(1.1, Math.floor(this.sessionTime * 0.1));
+      const finalScore      = Math.round(this.score * 100 * repStreak * timeMult);
+      const timeMultDisplay = timeMult.toFixed(2);
+      const secs            = Math.floor(this.sessionTime);
+      const diffLabel       = this.difficulty?.label || 'Unknown';
+
+      this.winGroup = this.add.group();
+
+      const panel = this.add.rectangle(W / 2, H / 2, 420, 240, 0x0f172a, 0.97);
+      panel.setStrokeStyle(2, 0x4ade80).setDepth(10);
+
+      const titleTxt = this.add.text(W / 2, H / 2 - 96, '🏆 YOU WIN!', {
+        fontSize: '28px', fontFamily: 'Courier New', fill: '#4ade80', fontStyle: 'bold',
+      }).setOrigin(0.5).setDepth(10);
+
+      const diffTxt = this.add.text(W / 2, H / 2 - 66, `Difficulty: ${diffLabel}`, {
+        fontSize: '12px', fontFamily: 'Courier New', fill: '#475569',
+      }).setOrigin(0.5).setDepth(10);
+
+      const rowStyle = { fontSize: '13px', fontFamily: 'Courier New', fill: '#94a3b8' };
+      const valStyle = { fontSize: '13px', fontFamily: 'Courier New', fill: '#e2e8f0' };
+
+      const row1L = this.add.text(W / 2 - 100, H / 2 - 36, 'Base Score',                   rowStyle).setOrigin(0, 0.5).setDepth(10);
+      const row1R = this.add.text(W / 2 + 100, H / 2 - 36, `${this.score * 100}`,           valStyle).setOrigin(1, 0.5).setDepth(10);
+
+      const row2L = this.add.text(W / 2 - 100, H / 2 - 8,  `Rep Streak (${this.score} reps)`, rowStyle).setOrigin(0, 0.5).setDepth(10);
+      const row2R = this.add.text(W / 2 + 100, H / 2 - 8,  `×${repStreak.toFixed(1)}`,      valStyle).setOrigin(1, 0.5).setDepth(10);
+
+      const row3L = this.add.text(W / 2 - 100, H / 2 + 20, `Game Time (${secs}s)`,          rowStyle).setOrigin(0, 0.5).setDepth(10);
+      const row3R = this.add.text(W / 2 + 100, H / 2 + 20, `×${timeMultDisplay}`,           valStyle).setOrigin(1, 0.5).setDepth(10);
+
+      const divider = this.add.rectangle(W / 2, H / 2 + 42, 360, 1, 0x334155).setDepth(10);
+
+      const finalL = this.add.text(W / 2 - 100, H / 2 + 62, 'FINAL SCORE', {
+        fontSize: '15px', fontFamily: 'Courier New', fill: '#4ade80', fontStyle: 'bold',
+      }).setOrigin(0, 0.5).setDepth(10);
+      const finalR = this.add.text(W / 2 + 100, H / 2 + 62, `${finalScore}`, {
+        fontSize: '15px', fontFamily: 'Courier New', fill: '#4ade80', fontStyle: 'bold',
+      }).setOrigin(1, 0.5).setDepth(10);
+
+      const retryTxt = this.add.text(W / 2, H / 2 + 96, 'PRESS SPACE OR ↑ TO PLAY AGAIN', {
+        fontSize: '12px', fontFamily: 'Courier New', fill: '#475569',
+      }).setOrigin(0.5).setDepth(10);
+
+      this.winGroup.addMultiple([
+        panel, titleTxt, diffTxt,
+        row1L, row1R, row2L, row2R, row3L, row3R,
+        divider, finalL, finalR, retryTxt
+      ]);
     }
 
     onGameOver() {
