@@ -6,6 +6,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>Dino Run</title>
 <script src="https://cdn.jsdelivr.net/npm/phaser@3.60.0/dist/phaser.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/@mediapipe/pose/pose.js"></script>
 <style>
   * { margin: 0; padding: 0; box-sizing: border-box; }
   body {
@@ -296,6 +297,31 @@ class GameScene extends Phaser.Scene {
     this.input.on('pointerdown', () => this.handleJump());
     this.pKey = this.input.keyboard.addKey(Phaser.Input.Keyboard.KeyCodes.P);
 
+    // MEDIAPIPE : connects physical movements to the game actions
+    // The events are fired by mediapipePlayer.ts in moveverse.frontend.
+
+    // Player SQUATS = Dino jumps (same as pressing SPACE if there is no mediapipe)
+    this._onMvSquat = () => {
+      if (this.sm.is(StateMachine.STATES.ACTIVE)) {
+        this.handleJump()
+      }
+    }
+    window.addEventListener('mv:squat:start', this._onMvSquat)
+
+    // Player JUMPS = Dino speeds up
+    this._onMvJump = () => {
+      if (this.sm.is(StateMchine.STATES.ACTIVE)) {
+        this.speed = Math.min(this.speed + 50, MAX_SPEED)
+      }
+    }
+    window.addEventListener('mv:jump', this._onMvJump)
+
+    // Removing Listeners when game shuts down preventing duplicates on restart
+    this.events.on('shutdown', () => {
+      window.removeEventListener('mv:squat:start', this._onMvSquat)
+      window.removeEventListener('mv:jump', this._onMvJump)
+    })
+
 
     // Collisions
     this.physics.add.overlap(this.dino, this.obstacles, () => this.die());
@@ -457,7 +483,32 @@ if (!this.sm.is('ACTIVE')) return;
       this.startGroup.setVisible(false);
       // Put any warm-up logic here (countdown, sensor init, etc.)
       // For now we move straight to ACTIVE after a short delay
-      this.time.delayedCall(1000, () => this.sm.transition('ACTIVE'));
+      this._calibratingTxt = this.add.text(W / 2, H / 2, 'Stand still...\nCalibrating...', {
+        fontSize: '18px',
+        fontFamily: 'Press Start 2P',
+        fill: '#94a3b8',
+        align: 'center'
+      }).setOrigin(0.5)
+
+      //Waiting for Mediapipe calibration signal instead of fixed timer
+      //SquatDetector.ts fired 'mv:calibrated' once 30 frames of standing are collected
+      this._onMvCalibrated = () => {
+        if (this._calibratingTxt) this._calibratingTxt.destroy()
+        this.sm.transition('ACTIVE')
+      }
+      window.addEventListener('mv:calibrated', this._onMvCalibrated)
+
+      //Fallback if camera is denied or Mediapipe fails
+      this.time.delayedCall(5000, () => {
+        if (this.sm.is(StateMachine.STATES.CALIBRATING)) {
+          if (this.._calibratingTxt) this._calibratingTxt.destroy()
+          this.sm.transition('ACTIVE')
+        }
+      })
+
+      this.events.once('shutdown', () => {
+        window.removeEventListener('mv:calibrated', this._onMvCalibrated)
+      })
     }
 
     onActive() {
