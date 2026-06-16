@@ -118,11 +118,12 @@ class StateMachine {
   }
 }
 
+// Difficulty settings ------------------------------------------------------------------------------------------------
 const DIFFICULTIES = {
-  easy:         { label: 'Easy',         repGoal: 10,       color: '#4ade80' },
-  medium:       { label: 'Medium',       repGoal: 20,       color: '#38bdf8' },
-  hard:         { label: 'Hard',         repGoal: 40,       color: '#fbbf24' },
-  score_attack: { label: 'Score Attack', repGoal: Infinity, color: '#e74c3c' },
+  easy:         { label: 'Easy',         repGoal: 10,       speed: 350, color: '#4ade80' },
+  medium:       { label: 'Medium',       repGoal: 20,       speed: 350, color: '#38bdf8' },
+  hard:         { label: 'Hard',         repGoal: 40,       speed: 350, color: '#fbbf24' },
+  score_attack: { label: 'Score Attack', repGoal: Infinity, speed: 350, color: '#e74c3c' },
 };
 
 // Main game scene -----------------------------------------------------------------------------------------------
@@ -372,6 +373,7 @@ class GameScene extends Phaser.Scene {
 
   if (this.sm.is(IDLE)) { this.sm.transition('DIFFICULTY'); return; }
   if (this.sm.is(GAME_OVER)) { this.scene.restart(); return; }
+  if (this.sm.is('WIN')) { this.scene.restart(); return; }
   if (!this.sm.is(ACTIVE))   return;
 
   const onGround = this.dino.body.blocked.down || Math.abs(this.dino.y - this.dinoGroundY) < 4;
@@ -382,8 +384,6 @@ class GameScene extends Phaser.Scene {
     this.jumpCount = 2;
     this.dino.setVelocityY(JUMP_VEL * 0.85);
   }
-
-  if (this.sm.is('WIN')) { this.scene.restart(); return; }
 }
 
 
@@ -451,10 +451,12 @@ if (!this.sm.is('ACTIVE')) return;
         this.scored.add(id);
         this.score += 1;
       }
-      if (this.difficulty && this.score >= this.difficulty.repGoal && this.sm.is('ACTIVE')) {
+    });
+
+    // Check for win condition
+    if (this.difficulty && this.score >= this.difficulty.repGoal && this.sm.is('ACTIVE')) {
         this.sm.transition('WIN');
     }
-    });
 
 
     // Cleanup off-screen
@@ -501,7 +503,7 @@ if (!this.sm.is('ACTIVE')) return;
       //Fallback if camera is denied or Mediapipe fails
       this.time.delayedCall(5000, () => {
         if (this.sm.is(StateMachine.STATES.CALIBRATING)) {
-          if (this.._calibratingTxt) this._calibratingTxt.destroy()
+          if (this._calibratingTxt) this._calibratingTxt.destroy()
           this.sm.transition('ACTIVE')
         }
       })
@@ -731,13 +733,31 @@ class BootScene extends Phaser.Scene {
 }
 
 
-new Phaser.Game({
-  type: Phaser.AUTO,
-  width: W, height: H,
-  parent: 'game-container',
-  backgroundColor: '#0f172a',
-  physics: { default: 'arcade', arcade: { gravity: { y: 0 }, debug: false } },
-  scene: [BootScene, GameScene],
+const fontFace = new FontFace(
+  'Press Start 2P',
+  'url(https://fonts.gstatic.com/s/pressstart2p/v15/e3t4euO8T-267oIAQAu6jDQyK3nVivM.woff2)'
+);
+
+fontFace.load().then((loadedFace) => {
+  document.fonts.add(loadedFace);
+  new Phaser.Game({
+    type: Phaser.AUTO,
+    width: W, height: H,
+    parent: 'game-container',
+    backgroundColor: '#0f172a',
+    physics: { default: 'arcade', arcade: { gravity: { y: 0 }, debug: false } },
+    scene: [BootScene, GameScene],
+  });
+}).catch((err) => {
+  console.warn('Font failed to load, starting anyway:', err);
+  new Phaser.Game({
+    type: Phaser.AUTO,
+    width: W, height: H,
+    parent: 'game-container',
+    backgroundColor: '#0f172a',
+    physics: { default: 'arcade', arcade: { gravity: { y: 0 }, debug: false } },
+    scene: [BootScene, GameScene],
+  });
 });
 </script>
 </body>
